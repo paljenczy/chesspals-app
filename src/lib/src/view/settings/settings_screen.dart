@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../model/auth/lichess_account.dart';
+import '../../model/settings/animal_reaction_preferences.dart';
 import '../../model/settings/board_theme_provider.dart';
 import '../../model/settings/locale_provider.dart';
 
@@ -16,6 +17,8 @@ class SettingsScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final locale = ref.watch(localeProvider);
     final boardTheme = ref.watch(boardThemeProvider);
+    final animalReactions = ref.watch(animalReactionPreferencesProvider);
+    final animalSettings = ref.read(animalReactionPreferencesProvider.notifier);
     final account = ref.watch(accountProvider).value;
 
     return Scaffold(
@@ -52,6 +55,52 @@ class SettingsScreen extends ConsumerWidget {
             ),
             const Divider(),
           ],
+          _SectionHeader(title: l.settingsSectionAnimalReactions),
+          SwitchListTile(
+            secondary: const Icon(Icons.volume_up_outlined),
+            title: Text(l.settingsAnimalReactionSound),
+            subtitle: Text(l.settingsAnimalReactionSoundSub),
+            value: animalReactions.soundEnabled,
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onChanged: animalSettings.setSoundEnabled,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.settingsAnimalReactionVolume,
+                    style: const TextStyle(fontSize: 16)),
+                Semantics(
+                  label: l.settingsAnimalReactionVolume,
+                  child: SizedBox(
+                    height: 48,
+                    child: Slider(
+                      value: animalReactions.volume,
+                      divisions: 20,
+                      label: l.settingsAnimalReactionVolumeValue(
+                          (animalReactions.volume * 100).round()),
+                      semanticFormatterCallback: (value) =>
+                          l.settingsAnimalReactionVolumeValue(
+                              (value * 100).round()),
+                      onChanged: animalReactions.soundEnabled
+                          ? animalSettings.setVolume
+                          : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.accessibility_new),
+            title: Text(l.settingsAnimalReactionReduceMotion),
+            subtitle: Text(l.settingsAnimalReactionReduceMotionSub),
+            value: animalReactions.reduceMotion,
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onChanged: animalSettings.setReduceMotion,
+          ),
+          const Divider(),
           _SectionHeader(title: l.settingsSectionApp),
           ListTile(
             leading: const Icon(Icons.language),
@@ -71,14 +120,16 @@ class SettingsScreen extends ConsumerWidget {
                   children: [
                     Icon(Icons.grid_on, color: Theme.of(context).iconTheme.color),
                     const SizedBox(width: 16),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(l.settingsBoardTheme,
-                            style: const TextStyle(fontSize: 16)),
-                        Text(l.settingsBoardThemeSub,
-                            style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l.settingsBoardTheme,
+                              style: const TextStyle(fontSize: 16)),
+                          Text(l.settingsBoardThemeSub,
+                              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                        ],
+                      ),
                     ),
                   ],
                 ),

@@ -1,6 +1,6 @@
 name: chesspals
 description: A kid-friendly chess app — bot play, puzzles, and safe human matchmaking.
-version: 1.0.4+5
+version: 1.0.5+6
 publish_to: 'none'
 
 environment:
@@ -76,6 +76,7 @@ flutter:
     - assets/bot_avatars/giraffe/
     - assets/bot_avatars/tiger/
     - assets/sounds/
+    - assets/animal_reactions/
 
 flutter_launcher_icons:
   android: true

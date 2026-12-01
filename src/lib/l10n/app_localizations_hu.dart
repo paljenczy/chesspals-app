@@ -467,10 +467,53 @@ class AppLocalizationsHu extends AppLocalizations {
   String get settingsSectionApp => 'Alkalmazás';
 
   @override
+  String get settingsSectionAnimalReactions => 'Állatok reakciói';
+
+  @override
+  String get settingsAnimalReactionSound => 'Hang';
+
+  @override
+  String get settingsAnimalReactionSoundSub =>
+      'Állathangok lejátszása az állatok elleni játékokban';
+
+  @override
+  String get settingsAnimalReactionVolume => 'Hangerő';
+
+  @override
+  String settingsAnimalReactionVolumeValue(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get settingsAnimalReactionReduceMotion => 'Mozgás csökkentése';
+
+  @override
+  String get settingsAnimalReactionReduceMotionSub =>
+      'Az állatok arckifejezései mozdulatlanok maradnak. Az eszköz mozgáscsökkentési beállítása is érvényes.';
+
+  @override
+  String get animalReactionReady => 'Készen áll';
+
+  @override
+  String get animalReactionThinking => 'Gondolkodik';
+
+  @override
+  String get animalReactionHappy => 'Vidám';
+
+  @override
+  String get animalReactionSurprised => 'Meglepett';
+
+  @override
+  String get animalReactionSad => 'Szomorú';
+
+  @override
+  String get animalReactionFurious => 'Dühös';
+
+  @override
   String get settingsAbout => 'A SakkBarátokról';
 
   @override
-  String get settingsAboutVersion => '1.0.0 verzió';
+  String get settingsAboutVersion => '1.0.5 verzió';
 
   @override
   String get settingsAboutText =>

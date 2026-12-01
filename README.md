@@ -61,6 +61,28 @@ cd src && flutter run -d chrome --wasm --dart-define=LICHESS_TOKEN=$LICHESS_TOKE
 cd src && ./run.sh
 ```
 
+## Gameplay animal reactions
+
+Both local and online animal games use the approved portrait animations and animal-like sounds. The board, pieces, navigation and human-opponent presentation stay the same. Promoting against an animal makes it furious.
+
+**Settings → Animal reactions** controls sound (off by default), volume and reduced motion. Preferences persist; OS reduced motion is also honored. Sounds are synthetic imitations, not wildlife recordings.
+
+To review the **production widgets** offline, without credentials or a live Lichess game:
+
+```bash
+cd src
+flutter run -d chrome --wasm -t test/support/animal_gameplay_review.dart --web-port 8092
+```
+
+Open `http://localhost:8092`. The review-only toolbar can load a promotion position and open the real settings screen. Play the white pawn from **b7 to a8**, then choose the queen. These fixture controls are not imported by the production app.
+
+The original comparison POC remains available through `./src/run-animation-prototype.sh` from the repo root. Run only one web target at a time: Flutter's Wasm targets share `src/build/web`.
+
+- [Implementation and verification](docs/ANIMAL_REACTIONS_IMPLEMENTATION.md)
+- [Scoped plan and comparison POC guide](docs/ANIMAL_REACTIONS_PLAN.md)
+- [Animal sound design brief](docs/ANIMAL_SOUND_BRIEF.md)
+- [Primary-source research](docs/ANIMATION_RESEARCH.md)
+
 ## Reference Projects
 - [Lichess Mobile App](https://github.com/lichess-org/mobile)
 - [Lichess API Docs](https://lichess.org/api)

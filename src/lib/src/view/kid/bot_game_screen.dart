@@ -10,12 +10,13 @@ import '../../model/auth/lichess_account.dart';
 import '../../model/bot/bot_character.dart';
 import '../../model/game/bot_game_controller.dart';
 import '../../model/settings/board_theme_provider.dart';
-import '../../service/reaction_audio.dart';
+import '../../model/game/opponent_presentation.dart';
 import '../../utils/bot_l10n.dart';
 import '../../model/game/material_diff.dart';
 import '../game/bot_reaction.dart';
 import '../game/game_over_dialog.dart';
 import '../game/material_diff_display.dart';
+import '../game/opponent_effects_scope.dart';
 
 /// Chess board screen for bot play.
 /// The [level] (1–8) maps to a Stockfish difficulty, displayed as [BotCharacter].
@@ -34,19 +35,59 @@ class BotGameScreen extends ConsumerStatefulWidget {
 }
 
 class _BotGameScreenState extends ConsumerState<BotGameScreen> {
-  // ignore: prefer_const_declarations
-  final _avatarKey = GlobalKey<BotCharacterAvatarState>();
+  late OpponentPresentation _presentation;
+  ProviderSubscription<AsyncValue<BotGameState>>? _gameSubscription;
   bool _dialogShown = false;
 
   @override
   void initState() {
     super.initState();
-    ReactionAudio.preload();
+    _bindPresentation();
+  }
+
+  void _bindPresentation() {
+    final character = BotCharacter.values[widget.characterIndex.clamp(0, BotCharacter.values.length - 1)];
+    _presentation = OpponentPresentation(animalId: character.id);
+    _gameSubscription = ref.listenManual(botGameProvider(widget.level), (prev, next) {
+      final oldState = prev?.value;
+      final state = next.value;
+      if (state == null) return;
+      if (oldState != null && (state.moveHistory.length < oldState.moveHistory.length ||
+          (_isGameOver(oldState.status) && !_isGameOver(state.status)))) {
+        _presentation.reset();
+      }
+      _presentation.observe(
+        moves: state.moveHistory,
+        playerSide: Side.white,
+        replay: oldState == null,
+        result: switch (state.status) {
+          GameStatus.whiteWins => OpponentResult.playerWon,
+          GameStatus.blackWins || GameStatus.resigned => OpponentResult.opponentWon,
+          GameStatus.draw => OpponentResult.draw,
+          GameStatus.playing => null,
+        },
+      );
+      if (oldState != null && !_isGameOver(oldState.status) && _isGameOver(state.status)) {
+        _showGameOverDialog(state);
+      }
+    }, fireImmediately: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant BotGameScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.level != widget.level || oldWidget.characterIndex != widget.characterIndex) {
+      _gameSubscription?.close();
+      _presentation.dispose();
+      _dialogShown = false;
+      _bindPresentation();
+    }
   }
 
   @override
   void dispose() {
-    ReactionAudio.dispose();
+    _gameSubscription?.close();
+    _presentation.dispose();
     super.dispose();
   }
 
@@ -101,42 +142,11 @@ class _BotGameScreenState extends ConsumerState<BotGameScreen> {
     const characters = BotCharacter.values;
     final character = characters[widget.characterIndex.clamp(0, characters.length - 1)];
 
-    // Detect reactions on each state change
-    ref.listen<AsyncValue<BotGameState>>(
-      botGameProvider(widget.level),
-      (prev, next) {
-        final oldState = prev?.value;
-        final newState = next.value;
-        if (oldState == null || newState == null) return;
-
-        // Only react after the bot's move (black just played → it's white's turn).
-        // Reacting on the player's move would give away the bot's emotional
-        // response before the 3-second thinking delay expires.
-        final botJustMoved = newState.sideToMove == Side.white &&
-            oldState.sideToMove == Side.black;
-        if (botJustMoved) {
-          final reaction = detectReaction(
-            oldState.position,
-            newState.position,
-            newState.lastMove,
-            playerSide: Side.white,
-          );
-          if (reaction != null) {
-            _avatarKey.currentState?.trigger(reaction);
-            ReactionAudio.play(reaction);
-          }
-        }
-
-        // Show game-over dialog when game ends
-        if (!_isGameOver(oldState.status) && _isGameOver(newState.status)) {
-          _showGameOverDialog(newState);
-        }
-      },
-    );
-
     final gameState = ref.watch(botGameProvider(widget.level));
 
-    return Scaffold(
+    return OpponentEffectsScope(
+      presentation: _presentation,
+      child: Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -176,10 +186,10 @@ class _BotGameScreenState extends ConsumerState<BotGameScreen> {
           state: state,
           level: widget.level,
           character: character,
-          avatarKey: _avatarKey,
+          presentation: _presentation,
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -188,13 +198,13 @@ class _GameBody extends ConsumerWidget {
     required this.state,
     required this.level,
     required this.character,
-    required this.avatarKey,
+    required this.presentation,
   });
 
   final BotGameState state;
   final int level;
   final BotCharacter character;
-  final GlobalKey<BotCharacterAvatarState> avatarKey;
+  final OpponentPresentation presentation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -217,7 +227,7 @@ class _GameBody extends ConsumerWidget {
         return Column(
           children: [
             // Bot character row
-            _BotRow(character: character, avatarKey: avatarKey, isThinking: isThinking, position: state.position),
+            _BotRow(character: character, presentation: presentation, isThinking: isThinking, position: state.position),
 
             // Status banner (only during play)
             _StatusBanner(state: state, character: character),
@@ -245,6 +255,8 @@ class _GameBody extends ConsumerWidget {
                   settings: ChessboardSettings(
                     colorScheme: ref.watch(boardThemeProvider).colorScheme,
                     pieceAssets: PieceSet.cburnett.assets,
+                    animationDuration: OpponentEffectsScope.reduceMotionOf(context)
+                        ? Duration.zero : const Duration(milliseconds: 250),
                   ),
                 ),
               ),
@@ -306,13 +318,13 @@ class _GameBody extends ConsumerWidget {
 class _BotRow extends StatelessWidget {
   const _BotRow({
     required this.character,
-    required this.avatarKey,
+    required this.presentation,
     required this.isThinking,
     required this.position,
   });
 
   final BotCharacter character;
-  final GlobalKey<BotCharacterAvatarState> avatarKey;
+  final OpponentPresentation presentation;
   final bool isThinking;
   final Position position;
 
@@ -325,7 +337,7 @@ class _BotRow extends StatelessWidget {
       child: Row(
         children: [
           BotCharacterAvatar(
-            key: avatarKey,
+            presentation: presentation,
             character: character,
             size: 80,
             isThinking: isThinking,

@@ -16,6 +16,7 @@ import 'view/puzzle/puzzle_solve_screen.dart';
 import 'view/play/play_human_screen.dart';
 import 'view/game/online_game_screen.dart';
 import 'view/game/analysis_screen.dart';
+import 'view/game/opponent_effects_scope.dart';
 import 'view/settings/settings_screen.dart';
 
 import 'package:flutter/material.dart' show MaterialApp;
@@ -30,6 +31,7 @@ class _AuthNotifier extends ChangeNotifier {
 GoRouter _buildRouter(WidgetRef ref, ChangeNotifier authNotifier) {
   return GoRouter(
     initialLocation: '/splash',
+    observers: [animalGameRouteObserver],
     refreshListenable: authNotifier,
     redirect: (context, state) async {
       if (state.matchedLocation == '/analysis') return null;
@@ -84,6 +86,7 @@ GoRouter _buildRouter(WidgetRef ref, ChangeNotifier authNotifier) {
       GoRoute(
         path: '/bot/game/:level',
         builder: (context, state) => BotGameScreen(
+          key: ValueKey('${state.pathParameters['level']}:${state.uri.queryParameters['char']}'),
           level: int.parse(state.pathParameters['level']!),
           characterIndex: int.parse(
             state.uri.queryParameters['char'] ?? '0',
@@ -93,6 +96,7 @@ GoRouter _buildRouter(WidgetRef ref, ChangeNotifier authNotifier) {
       GoRoute(
         path: '/game/:id',
         builder: (context, state) => OnlineGameScreen(
+          key: ValueKey(state.pathParameters['id']),
           gameId: state.pathParameters['id']!,
           playerSide: state.uri.queryParameters['side'] ?? 'white',
           from: state.uri.queryParameters['from'] ?? 'play',

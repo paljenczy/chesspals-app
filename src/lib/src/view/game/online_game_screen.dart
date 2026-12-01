@@ -15,11 +15,12 @@ import '../../model/game/bot_game_controller.dart' show toValidMoves;
 import '../../model/game/material_diff.dart';
 import '../../model/settings/board_theme_provider.dart';
 import '../../network/lichess_client.dart';
-import '../../service/reaction_audio.dart';
+import '../../model/game/opponent_presentation.dart';
 import '../../utils/bot_l10n.dart';
 import 'bot_reaction.dart';
 import 'game_over_dialog.dart';
 import 'material_diff_display.dart';
+import 'opponent_effects_scope.dart';
 
 /// Online game screen — streams a Lichess board API game and handles moves.
 class OnlineGameScreen extends ConsumerStatefulWidget {
@@ -29,12 +30,15 @@ class OnlineGameScreen extends ConsumerStatefulWidget {
     required this.playerSide,
     this.from = 'play',         // 'bot' or 'play' — determines back destination
     this.characterIndex,        // set when coming from bot select
+    this.client,
   });
 
   final String gameId;
   final String playerSide;
   final String from;
   final int? characterIndex;
+  /// Optional transport injection; production uses the normal Lichess client.
+  final LichessClient? client;
 
   @override
   ConsumerState<OnlineGameScreen> createState() => _OnlineGameScreenState();
@@ -52,20 +56,21 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
   int _totalMoves = 0; // total half-moves played (from server move list)
   List<NormalMove> _moveHistory = [];
   bool _dialogShown = false;
-  int _lastReactionMoveCount = 0;
   StreamSubscription<Map<String, dynamic>>? _gameSub;
-  final LichessClient _client = LichessClient();
-  final _avatarKey = GlobalKey<BotCharacterAvatarState>();
+  late final LichessClient _client;
+  OpponentPresentation? _presentation;
 
   // ─── Move submission state ─────────────────────────────────────────────────
   /// Move waiting to be confirmed by the server stream. Set on submission,
   /// cleared when the server echoes a gameState with a higher move count.
   NormalMove? _pendingMove;
+  int? _pendingMovePly;
   bool _moveError = false; // true while a move failed and is being retried
 
   // ─── Bot thinking delay ────────────────────────────────────────────────────
   Timer? _botThinkTimer;
   bool _botThinking = false;
+  int? _delayedBotPly;
 
   // ─── Stream liveness watchdog ──────────────────────────────────────────────
   // Reconnects if no event is received for this long while game is live.
@@ -111,6 +116,9 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
   @override
   void initState() {
     super.initState();
+    _client = widget.client ?? LichessClient();
+    final character = _character;
+    if (character != null) _presentation = OpponentPresentation(animalId: character.id);
     if (widget.playerSide == 'black') {
       _playerSide = Side.black;
     } else {
@@ -119,7 +127,6 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     }
     _subscribeToGame();
     _startConnectTimer();
-    if (widget.characterIndex != null) ReactionAudio.preload();
   }
 
   void _startConnectTimer() {
@@ -210,6 +217,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
   }
 
   void _handleGameEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
     final type = event['type'] as String?;
     if (type == 'gameFull') {
       final white = event['white'] as Map<String, dynamic>?;
@@ -232,7 +240,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
         setState(() => _connected = true);
       }
       final state = event['state'] as Map<String, dynamic>?;
-      if (state != null) _applyState(state);
+      if (state != null) _applyState(state, replay: true);
     } else if (type == 'gameState') {
       _applyState(event);
     } else if (type == 'opponentGone') {
@@ -244,7 +252,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     }
   }
 
-  void _applyState(Map<String, dynamic> state) {
+  void _applyState(Map<String, dynamic> state, {bool replay = false}) {
     final moves = (state['moves'] as String?)?.trim() ?? '';
     final status = state['status'] as String?;
     Position pos = Chess.initial;
@@ -299,6 +307,16 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     }
 
     if (!mounted) return;
+    // The stream is ordered: history shorter than the committed board is a
+    // takeback, not a new move. Rebase it without replaying animal reactions.
+    replay = replay || moveCount < _totalMoves;
+    if (!replay && !gameOver) {
+      // A clock echo must not undo a pending move or cancel a bot reveal.
+      if ((_delayedBotPly != null && moveCount < _delayedBotPly!) ||
+          (_pendingMovePly != null && moveCount < _pendingMovePly!)) {
+        return;
+      }
+    }
 
     if (wtime != null && wtime > 0 || btime != null && btime > 0) {
       _hasClocks = true;
@@ -306,23 +324,34 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
 
     // For bot games: delay showing the bot's move by 3 seconds
     final botJustMoved = _character != null &&
-        !gameOver &&
+        !replay && !gameOver &&
         moveCount > _totalMoves &&
         pos.turn == _playerSide;
 
     if (botJustMoved) {
-      if (moveCount > _lastReactionMoveCount && lastMove != null) {
-        _lastReactionMoveCount = moveCount;
+      // Confirm the child's move immediately, even when one stream packet
+      // contains both it and the bot reply. React to the reply only on reveal.
+      _presentation?.observe(
+        moves: parsedMoves.sublist(0, moveCount - 1), playerSide: _playerSide,
+      );
+      if (_pendingMovePly != null && moveCount >= _pendingMovePly!) {
+        // Stream acknowledgement is authoritative even while the bot reveal
+        // is delayed. A late HTTP failure must not roll this move back.
+        _pendingMove = null;
+        _pendingMovePly = null;
+        _moveError = false;
       }
       // Only start the thinking timer once per bot move. Duplicate stream
       // events (clock updates) must not cancel and restart the timer, as
       // that causes the game to stall indefinitely.
       if (!_botThinking) {
+        _delayedBotPly = moveCount;
         setState(() => _botThinking = true);
         _botThinkTimer = Timer(const Duration(seconds: 3), () {
           if (!mounted) return;
           _commitState(pos, lastMove, moveCount, parsedMoves, wtime, btime,
-              myDraw, theirDraw, gameOver, result, status, isBotMove: true);
+              myDraw, theirDraw, gameOver, result, status);
+          _delayedBotPly = null;
           setState(() => _botThinking = false);
         });
       }
@@ -330,9 +359,10 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     }
 
     _botThinkTimer?.cancel();
+    _delayedBotPly = null;
     if (_botThinking) setState(() => _botThinking = false);
     _commitState(pos, lastMove, moveCount, parsedMoves, wtime, btime,
-        myDraw, theirDraw, gameOver, result, status);
+        myDraw, theirDraw, gameOver, result, status, replay: replay);
   }
 
   void _commitState(
@@ -347,20 +377,17 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     bool gameOver,
     String? result,
     String? status, {
-    bool isBotMove = false,
+    bool replay = false,
   }) {
-    // For bot games: detect reaction now (after the thinking delay) using the
-    // pre-commit _position as oldPos, before setState overwrites it.
-    if (isBotMove && _character != null && lastMove != null) {
-      final reaction = detectReaction(
-        _position, pos, lastMove,
-        playerSide: _playerSide,
-      );
-      if (reaction != null) {
-        _avatarKey.currentState?.trigger(reaction);
-        ReactionAudio.play(reaction);
-      }
-    }
+    _presentation?.observe(
+      moves: parsedMoves, playerSide: _playerSide, replay: replay,
+      result: status == 'aborted' ? OpponentResult.aborted : switch (result) {
+        'win' => OpponentResult.playerWon,
+        'loss' => OpponentResult.opponentWon,
+        'draw' => OpponentResult.draw,
+        _ => null,
+      },
+    );
 
     final wasGameOver = _gameOver;
 
@@ -377,8 +404,9 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
       _drawOfferedByMe = myDraw;
       _opponentOfferedDraw = theirDraw;
       // Server echoed a state with our move in it — clear the pending indicator
-      if (_pendingMove != null && moveCount > 0) {
+      if (replay || (_pendingMovePly != null && moveCount >= _pendingMovePly!)) {
         _pendingMove = null;
+        _pendingMovePly = null;
         _moveError = false;
       }
     });
@@ -421,7 +449,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
   }
 
   Future<void> _onMove(Move rawMove, {bool? viaDragAndDrop}) async {
-    if (rawMove is! NormalMove || _gameOver) return;
+    if (rawMove is! NormalMove || _gameOver || _pendingMove != null || _botThinking) return;
     if (_position.turn != _playerSide) return;
 
     if (_needsPromotion(rawMove)) {
@@ -442,35 +470,31 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
   }
 
   Future<void> _submitMove(NormalMove move) async {
+    final oldPos = _position;
+    final oldLastMove = _lastMove;
+    final submittedPly = _totalMoves + 1;
     try {
-      final oldPos = _position;
       final newPos = oldPos.play(move);
-
-      if (_character != null) {
-        final reaction = detectReaction(oldPos, newPos, move, playerSide: _playerSide);
-        if (reaction != null) {
-          _avatarKey.currentState?.trigger(reaction);
-          ReactionAudio.play(reaction);
-        }
-      }
-
       setState(() {
         _position = newPos;
         _lastMove = move;
         _pendingMove = move;
+        _pendingMovePly = submittedPly;
         _moveError = false;
       });
-
+      // Board input remains optimistic; animal reactions wait for confirmed
+      // history, so a rejected move never produces a false reaction/sound.
       await _client.makeMove(widget.gameId, move.uci);
-      // Server confirmed — pendingMove will be cleared by the incoming gameState
     } catch (_) {
-      // All retries exhausted: show the error indicator so the user knows,
-      // and revert the optimistic update so they can try again.
-      if (mounted) {
+      // A stream confirmation may beat a failed HTTP response. Never roll back
+      // a move the server already accepted, or a newer position.
+      if (mounted && _pendingMove == move && _totalMoves < submittedPly) {
         setState(() {
-          _position = _position; // no revert needed — stream will resync
+          _position = oldPos;
+          _lastMove = oldLastMove;
           _moveError = true;
           _pendingMove = null;
+          _pendingMovePly = null;
         });
       }
     }
@@ -613,7 +637,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     _botThinkTimer?.cancel();
     _watchdogTimer?.cancel();
     _connectTimer?.cancel();
-    if (widget.characterIndex != null) ReactionAudio.dispose();
+    _presentation?.dispose();
     super.dispose();
   }
 
@@ -636,12 +660,12 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
     final showPlayerClock = _hasClocks &&
         (!isBotGame || playerTimeMs <= 5 * 60 * 1000);
 
-    return PopScope(
+    final game = PopScope(
       canPop: false, // always intercept — we handle it ourselves
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final leave = await _confirmLeave();
-        if (leave && mounted) context.go('/${widget.from}');
+        if (leave && context.mounted) context.go('/${widget.from}');
       },
       child: Scaffold(
       appBar: AppBar(
@@ -649,7 +673,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () async {
             final leave = await _confirmLeave();
-            if (leave && mounted) context.go('/${widget.from}');
+            if (leave && context.mounted) context.go('/${widget.from}');
           },
         ),
         title: _buildTitle(isMyTurn, l),
@@ -670,7 +694,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
               tooltip: l.onlineResignTooltip,
               onPressed: () async {
                 final leave = await _confirmLeave();
-                if (leave && mounted) context.go('/${widget.from}');
+                if (leave && context.mounted) context.go('/${widget.from}');
               },
             ),
         ],
@@ -738,6 +762,8 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
                               settings: ChessboardSettings(
                                 colorScheme: ref.watch(boardThemeProvider).colorScheme,
                                 pieceAssets: PieceSet.cburnett.assets,
+                                animationDuration: isBotGame && OpponentEffectsScope.reduceMotionOf(context)
+                                    ? Duration.zero : const Duration(milliseconds: 250),
                               ),
                             ),
                           ),
@@ -750,6 +776,8 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
                 ),
       ),  // Scaffold
     );   // PopScope
+    final presentation = _presentation;
+    return presentation == null ? game : OpponentEffectsScope(presentation: presentation, child: game);
   }
 
   String _resultLabel(AppLocalizations l) {
@@ -809,7 +837,7 @@ class _OnlineGameScreenState extends ConsumerState<OnlineGameScreen> {
           // Avatar — animated when a bot character is present
           if (character != null)
             BotCharacterAvatar(
-              key: _avatarKey,
+              presentation: _presentation!,
               character: character,
               isThinking: thinking,
             )

@@ -5,8 +5,10 @@ library;
 
 // lib/src/model/bot/bot_character.dart
 
+import 'package:flutter/foundation.dart';
+
 import '../../network/lichess_client.dart';
-import '../../view/game/bot_reaction.dart';
+import 'bot_reaction.dart';
 
 /// Represents a real Lichess bot account that kids can challenge.
 enum BotCharacter {
@@ -203,7 +205,7 @@ class BotService {
         rated: false,
       );
     } catch (e) {
-      print('Bot ${character.lichessUsername} challenge failed: $e — falling back to Stockfish level ${character.stockfishFallbackLevel}');
+      debugPrint('Bot ${character.lichessUsername} challenge failed: $e — falling back to Stockfish level ${character.stockfishFallbackLevel}');
       return _client.challengeAi(
         level: character.stockfishFallbackLevel,
         color: color,

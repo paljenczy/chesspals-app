@@ -465,10 +465,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionApp => 'App';
 
   @override
+  String get settingsSectionAnimalReactions => 'Animal reactions';
+
+  @override
+  String get settingsAnimalReactionSound => 'Sound';
+
+  @override
+  String get settingsAnimalReactionSoundSub =>
+      'Play animal sounds during games against animals';
+
+  @override
+  String get settingsAnimalReactionVolume => 'Volume';
+
+  @override
+  String settingsAnimalReactionVolumeValue(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get settingsAnimalReactionReduceMotion => 'Reduce motion';
+
+  @override
+  String get settingsAnimalReactionReduceMotionSub =>
+      'Keep animal expressions still. Your device\'s reduced-motion setting also applies.';
+
+  @override
+  String get animalReactionReady => 'Ready';
+
+  @override
+  String get animalReactionThinking => 'Thinking';
+
+  @override
+  String get animalReactionHappy => 'Happy';
+
+  @override
+  String get animalReactionSurprised => 'Surprised';
+
+  @override
+  String get animalReactionSad => 'Sad';
+
+  @override
+  String get animalReactionFurious => 'Furious';
+
+  @override
   String get settingsAbout => 'About ChessPals';
 
   @override
-  String get settingsAboutVersion => 'Version 1.0.0';
+  String get settingsAboutVersion => 'Version 1.0.5';
 
   @override
   String get settingsAboutText =>

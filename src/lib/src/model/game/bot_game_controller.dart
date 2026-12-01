@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,9 +91,11 @@ class BotGameNotifier extends AsyncNotifier<BotGameState> {
   BotGameNotifier(this.level);
 
   final int level;
+  Timer? _botTimer;
 
   @override
   Future<BotGameState> build() async {
+    ref.onDispose(() => _botTimer?.cancel());
     return _newGameState();
   }
 
@@ -102,10 +105,12 @@ class BotGameNotifier extends AsyncNotifier<BotGameState> {
       );
 
   void newGame() {
+    _botTimer?.cancel();
     state = AsyncData(_newGameState());
   }
 
   void resign() {
+    _botTimer?.cancel();
     final current = state.value;
     if (current == null) return;
     state = AsyncData(current.copyWith(status: GameStatus.resigned));
@@ -173,28 +178,25 @@ class BotGameNotifier extends AsyncNotifier<BotGameState> {
     }
   }
 
-  Future<void> _scheduleBotMove(BotGameState gameState) async {
-    await Future.delayed(const Duration(seconds: 3));
-
-    final current = state.value;
-    if (current == null || current.status != GameStatus.playing) return;
-
-    // Run bot move selection asynchronously but on the main isolate
-    // (our heuristic is fast enough; real Stockfish FFI would use a separate isolate)
-    final legalMoves = current.position.legalMoves;
-    final botLevel = level;
-    final botMove = await Future.microtask(
-      () => _pickBotMove(legalMoves, botLevel),
-    );
-    if (botMove == null) return;
-
-    final newPos = current.position.play(botMove);
-    state = AsyncData(current.copyWith(
-      position: newPos,
-      lastMove: botMove,
-      status: _gameStatus(newPos),
-      moveHistory: [...current.moveHistory, botMove],
-    ));
+  void _scheduleBotMove(BotGameState gameState) {
+    _botTimer?.cancel();
+    _botTimer = Timer(const Duration(seconds: 3), () {
+      if (!ref.mounted) return;
+      final current = state.value;
+      if (current == null || current.status != GameStatus.playing ||
+          current.sideToMove != Side.black || current.fen != gameState.fen) {
+        return;
+      }
+      final botMove = _pickBotMove(current.position, level);
+      if (botMove == null) return;
+      final newPos = current.position.play(botMove);
+      state = AsyncData(current.copyWith(
+        position: newPos,
+        lastMove: botMove,
+        status: _gameStatus(newPos),
+        moveHistory: [...current.moveHistory, botMove],
+      ));
+    });
   }
 
   GameStatus _gameStatus(Position pos) {
@@ -208,12 +210,16 @@ class BotGameNotifier extends AsyncNotifier<BotGameState> {
   }
 }
 
-/// Simple bot move selection — runs in a separate isolate.
+/// Small local heuristic; runs synchronously after the cancellable thinking delay.
 /// Level 1: random. Level 2–8: prefers captures, scales pool size.
-NormalMove? _pickBotMove(IMap<Square, SquareSet> legalMoves, int level) {
+NormalMove? _pickBotMove(Position position, int level) {
   final moves = [
-    for (final e in legalMoves.entries)
-      for (final to in e.value.squares) NormalMove(from: e.key, to: to),
+    for (final e in position.legalMoves.entries)
+      for (final to in e.value.squares) NormalMove(
+        from: e.key, to: to,
+        promotion: position.board.pieceAt(e.key)?.role == Role.pawn &&
+            (to.rank == Rank.first || to.rank == Rank.eighth) ? Role.queen : null,
+      ),
   ];
 
   if (moves.isEmpty) return null;
@@ -234,7 +240,7 @@ NormalMove? _pickBotMove(IMap<Square, SquareSet> legalMoves, int level) {
 }
 
 /// Provider family — one AsyncNotifier per Stockfish level (1–8).
-final botGameProvider = AsyncNotifierProvider.family<
+final botGameProvider = AsyncNotifierProvider.autoDispose.family<
     BotGameNotifier, BotGameState, int>(
   (arg) => BotGameNotifier(arg),
 );

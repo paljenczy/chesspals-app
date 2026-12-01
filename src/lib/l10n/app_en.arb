@@ -208,8 +208,27 @@
 
   "settingsTitle": "Settings",
   "settingsSectionApp": "App",
+  "settingsSectionAnimalReactions": "Animal reactions",
+  "settingsAnimalReactionSound": "Sound",
+  "settingsAnimalReactionSoundSub": "Play animal sounds during games against animals",
+  "settingsAnimalReactionVolume": "Volume",
+  "settingsAnimalReactionVolumeValue": "{percent}%",
+  "@settingsAnimalReactionVolumeValue": {
+    "description": "Animal reaction volume as a percentage, also read by screen readers.",
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "settingsAnimalReactionReduceMotion": "Reduce motion",
+  "settingsAnimalReactionReduceMotionSub": "Keep animal expressions still. Your device's reduced-motion setting also applies.",
+  "animalReactionReady": "Ready",
+  "animalReactionThinking": "Thinking",
+  "animalReactionHappy": "Happy",
+  "animalReactionSurprised": "Surprised",
+  "animalReactionSad": "Sad",
+  "animalReactionFurious": "Furious",
   "settingsAbout": "About ChessPals",
-  "settingsAboutVersion": "Version 1.0.4",
+  "settingsAboutVersion": "Version 1.0.5",
   "settingsAboutText": "A kid-friendly chess app. Bot play uses the open-source Stockfish engine. Online puzzles and matchmaking use the Lichess API.",
   "settingsPrivacyPolicy": "Privacy Policy",
   "settingsLanguage": "Language",

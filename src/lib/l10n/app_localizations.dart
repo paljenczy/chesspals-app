@@ -938,6 +938,84 @@ abstract class AppLocalizations {
   /// **'App'**
   String get settingsSectionApp;
 
+  /// No description provided for @settingsSectionAnimalReactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Animal reactions'**
+  String get settingsSectionAnimalReactions;
+
+  /// No description provided for @settingsAnimalReactionSound.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get settingsAnimalReactionSound;
+
+  /// No description provided for @settingsAnimalReactionSoundSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Play animal sounds during games against animals'**
+  String get settingsAnimalReactionSoundSub;
+
+  /// No description provided for @settingsAnimalReactionVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume'**
+  String get settingsAnimalReactionVolume;
+
+  /// Animal reaction volume as a percentage, also read by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String settingsAnimalReactionVolumeValue(int percent);
+
+  /// No description provided for @settingsAnimalReactionReduceMotion.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce motion'**
+  String get settingsAnimalReactionReduceMotion;
+
+  /// No description provided for @settingsAnimalReactionReduceMotionSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep animal expressions still. Your device\'s reduced-motion setting also applies.'**
+  String get settingsAnimalReactionReduceMotionSub;
+
+  /// No description provided for @animalReactionReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get animalReactionReady;
+
+  /// No description provided for @animalReactionThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Thinking'**
+  String get animalReactionThinking;
+
+  /// No description provided for @animalReactionHappy.
+  ///
+  /// In en, this message translates to:
+  /// **'Happy'**
+  String get animalReactionHappy;
+
+  /// No description provided for @animalReactionSurprised.
+  ///
+  /// In en, this message translates to:
+  /// **'Surprised'**
+  String get animalReactionSurprised;
+
+  /// No description provided for @animalReactionSad.
+  ///
+  /// In en, this message translates to:
+  /// **'Sad'**
+  String get animalReactionSad;
+
+  /// No description provided for @animalReactionFurious.
+  ///
+  /// In en, this message translates to:
+  /// **'Furious'**
+  String get animalReactionFurious;
+
   /// No description provided for @settingsAbout.
   ///
   /// In en, this message translates to:
@@ -947,7 +1025,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAboutVersion.
   ///
   /// In en, this message translates to:
-  /// **'Version 1.0.0'**
+  /// **'Version 1.0.5'**
   String get settingsAboutVersion;
 
   /// No description provided for @settingsAboutText.
