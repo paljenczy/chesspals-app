@@ -54,15 +54,15 @@ enum BotCharacter {
     difficulty: '⭐⭐⭐ Tricky',
     colorHex: 0xFFFFCDD2,
   ),
-  // ~970 rapid — maia3-79m_600, Maia human-like neural net (CSSLab), run 24/7, 1,900+ rapid games
+  // ~1072 rapid (target ~900) — SquareFish-900, Stockfish with human error model (botvinnik), 2,160+ rapid games
   hummingbird(
     id: 'hummingbird',
     name: 'Zip the Hummingbird',
     emoji: '🐦',
     svgAsset: 'assets/bot_avatars/hummingbird.svg',
     imageDir: 'assets/bot_avatars/hummingbird',
-    lichessUsername: 'maia3-79m_600',
-    approxRating: 970,
+    lichessUsername: 'SquareFish-900',
+    approxRating: 1000,
     stockfishFallbackLevel: 1,
     description: "I move super fast — blink and you'll miss my tricks!",
     difficulty: '⭐⭐ Speedy',
