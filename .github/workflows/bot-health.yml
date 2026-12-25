@@ -2,8 +2,8 @@ name: Bot Health Check
 
 on:
   schedule:
-    - cron: '17 * * * *'  # Every hour
-  workflow_dispatch:        # Manual trigger from GitHub UI
+    - cron: '17 8,20 * * *'  # Twice daily (08:17 and 20:17 UTC)
+  workflow_dispatch:          # Manual trigger from GitHub UI
 
 permissions:
   issues: write
@@ -21,17 +21,44 @@ jobs:
 
       - name: Check bot availability
         id: check
+        env:
+          LICHESS_API_TOKEN: ${{ secrets.LICHESS_API_TOKEN }}
         run: |
-          python tools/check_bots.py --ci | tee /tmp/bot_health_output.txt
-          exit ${PIPESTATUS[0]}
+          set +e
+          python tools/check_bots.py --ci > /tmp/bot_health_output.txt
+          code=$?
+          set -e
+          cat /tmp/bot_health_output.txt
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::Lichess API rate-limited (HTTP 429) after retries; skipping this run."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Create issue if bots are unhealthy
-        if: failure()
+        if: failure() && steps.check.outputs.exit_code == '1'
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
-            const output = fs.readFileSync('/tmp/bot_health_output.txt', 'utf8');
+            const output = fs.readFileSync('/tmp/bot_health_output.txt', 'utf8').trim();
+            if (!output) {
+              core.warning('Bot health output is empty; skipping issue creation.');
+              return;
+            }
+
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: 'bot-health',
+              state: 'open',
+              per_page: 1,
+            });
+            if (existing.data.length > 0) {
+              core.info(`Open bot-health issue #${existing.data[0].number} already exists; skipping duplicate.`);
+              return;
+            }
 
             await github.rest.issues.create({
               owner: context.repo.owner,

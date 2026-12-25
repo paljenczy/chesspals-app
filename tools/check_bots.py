@@ -4,12 +4,14 @@
 Usage:
     python tools/check_bots.py              # human-readable output
     python tools/check_bots.py --json       # JSON output (for CI)
-    python tools/check_bots.py --ci         # exits non-zero if any bot is problematic
+    python tools/check_bots.py --ci         # exit 1 if bots unhealthy, 2 if rate-limited, 3 on API error
 """
 
 import json
+import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -31,6 +33,27 @@ OFFLINE_DAYS = 3
 
 
 BULK_URL = "https://lichess.org/api/users"
+USER_AGENT = "ChessPals-BotHealthCheck/1.0 (+https://github.com/paljenczy/chesspals-app)"
+# Lichess API docs require waiting a full minute after an HTTP 429 response.
+MAX_ATTEMPTS = 3
+DEFAULT_RETRY_DELAYS = (60, 90)
+EXIT_UNHEALTHY = 1
+EXIT_RATE_LIMITED = 2
+EXIT_API_ERROR = 3
+
+
+class RateLimitError(Exception):
+    """Raised when Lichess continues returning HTTP 429 after all retries."""
+
+
+def _retry_delay(err: urllib.error.HTTPError, attempt: int) -> int:
+    retry_after = err.headers.get("Retry-After") if err.headers else None
+    if retry_after is not None:
+        try:
+            return max(1, min(int(retry_after), 120))
+        except ValueError:
+            pass
+    return DEFAULT_RETRY_DELAYS[min(attempt, len(DEFAULT_RETRY_DELAYS) - 1)]
 
 
 def _parse_user(data: dict) -> dict:
@@ -52,21 +75,40 @@ def _parse_user(data: dict) -> dict:
 
 def fetch_all_bots(usernames: list[str]) -> dict[str, dict]:
     body = ",".join(usernames).encode()
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "text/plain",
+        "User-Agent": USER_AGENT,
+    }
+    token = os.environ.get("LICHESS_API_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
     req = urllib.request.Request(
         BULK_URL,
         data=body,
-        headers={"Accept": "application/json", "Content-Type": "text/plain"},
+        headers=headers,
         method="POST",
     )
-    for attempt in range(4):
+    for attempt in range(MAX_ATTEMPTS):
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 users = json.loads(resp.read())
                 return {u["id"].lower(): _parse_user(u) for u in users}
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 3:
-                time.sleep(2 ** attempt)
-                continue
+            if e.code == 429:
+                if attempt < MAX_ATTEMPTS - 1:
+                    delay = _retry_delay(e, attempt)
+                    print(
+                        f"Lichess API rate-limited (HTTP 429); retrying in {delay}s "
+                        f"(attempt {attempt + 1}/{MAX_ATTEMPTS})...",
+                        file=sys.stderr,
+                    )
+                    time.sleep(delay)
+                    continue
+                raise RateLimitError(
+                    f"Lichess API returned HTTP 429 after {MAX_ATTEMPTS} attempts"
+                ) from e
             raise
     return {}
 
@@ -78,7 +120,14 @@ def main():
     problems = []
 
     usernames = [b["username"] for b in BOTS]
-    bot_data = fetch_all_bots(usernames)
+    try:
+        bot_data = fetch_all_bots(usernames)
+    except RateLimitError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(EXIT_RATE_LIMITED)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        print(f"ERROR: Failed to query Lichess API: {e}", file=sys.stderr)
+        sys.exit(EXIT_API_ERROR)
 
     for bot in BOTS:
         info = bot_data.get(bot["username"].lower(), {"exists": False, "online": False, "seen": None, "disabled": False})
@@ -130,7 +179,7 @@ def main():
             print("All bots healthy.")
 
     if ci_mode and problems:
-        sys.exit(1)
+        sys.exit(EXIT_UNHEALTHY)
 
 
 if __name__ == "__main__":
